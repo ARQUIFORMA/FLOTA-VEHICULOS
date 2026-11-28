@@ -37,7 +37,7 @@ var SEED = {
 "id": "U-005",
 "email": "voluntario@prueba.com",
 "nombre": "Voluntario de prueba",
-"rol": "usuario",
+"rol": "voluntario",
 "password": "Usuario2026!",
 "activo": "SI"
 }

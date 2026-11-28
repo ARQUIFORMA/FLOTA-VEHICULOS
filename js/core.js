@@ -21,23 +21,28 @@ var Core = (function () {
     Categorias: ['id', 'nombre', 'ambito']
   };
   var PREFIX = { Usuarios: 'U', Vehiculos: 'V', Documentos: 'D', ITV: 'T', Mantenimiento: 'M', Inventario: 'I', Movimientos: 'MV', Categorias: 'C' };
-  var ROLES = ['admin', 'almacen', 'usuario'];
+  var ROLES = ['admin', 'almacen', 'voluntario', 'usuario'];
   var ALMACENES = ['ALM_SANITARIO', 'FARMACIA', 'ALM_GENERAL'];
 
   // Qué puede LEER cada rol
   var READ = {
     admin: Object.keys(SCHEMA),
     almacen: ['Vehiculos', 'Documentos', 'ITV', 'Mantenimiento', 'Inventario', 'Movimientos', 'Categorias'],
+    voluntario: ['Vehiculos', 'Documentos', 'ITV', 'Mantenimiento', 'Inventario'],
     usuario: ['Vehiculos', 'Documentos', 'ITV', 'Mantenimiento', 'Inventario']
   };
   // Qué puede CREAR / EDITAR / BORRAR cada rol (fichas completas)
   var WRITE = {
     admin: ['Usuarios', 'Vehiculos', 'Documentos', 'ITV', 'Mantenimiento', 'Inventario', 'Categorias'],
     almacen: [],
+    voluntario: [],
     usuario: []
   };
   // Quién puede mover stock (sumar/restar, revisiones, reponer)
-  var STOCK = ['admin', 'almacen'];
+  var STOCK = ['admin', 'almacen', 'voluntario'];
+  // Ubicaciones cuyo stock NO puede tocar cada rol (el voluntario no toca la farmacia)
+  var STOCK_BLOQUEADO = { voluntario: ['FARMACIA'] };
+  function blocked(s, ubic) { return (STOCK_BLOQUEADO[s.rol] || []).indexOf(ubic) >= 0; }
 
   function err(msg) { var e = new Error(msg); e.userMessage = true; throw e; }
   function num(v) { var n = parseFloat(String(v === undefined || v === null ? '' : v).replace(',', '.')); return isNaN(n) ? 0 : n; }
@@ -80,6 +85,7 @@ var Core = (function () {
       if (t === 'Usuarios') rows.forEach(function (r) { delete r.hash; delete r.salt; });
       if (t === 'Movimientos') rows = rows.slice(-500).reverse();
       if (t === 'Inventario' && s.rol === 'usuario') rows = rows.filter(function (r) { return ALMACENES.indexOf(r.ubicacion) < 0; });
+      if (t === 'Inventario' && s.rol === 'voluntario') rows = rows.filter(function (r) { return !blocked(s, r.ubicacion); });
       out[t] = rows;
     });
     return out;
@@ -177,6 +183,7 @@ var Core = (function () {
     needStock(s);
     var it = find(db.load('Inventario'), req.id);
     if (!it) err('Artículo no encontrado');
+    if (blocked(s, it.ubicacion)) err('No tienes permiso para modificar este stock');
     var before = num(it.actual);
     var after = Math.max(0, before + num(req.cambio));
     if (it.control === 'sino') after = after > 0 ? 1 : 0;
@@ -192,7 +199,7 @@ var Core = (function () {
     var rows = db.load('Inventario'), n = 0;
     (req.updates || []).forEach(function (u) {
       var it = find(rows, u.id);
-      if (!it) return;
+      if (!it || blocked(s, it.ubicacion)) return;
       var v = Math.max(0, num(u.actual));
       if (it.control === 'sino') v = v > 0 ? 1 : 0;
       if (num(it.actual) === v) return;
@@ -216,7 +223,7 @@ var Core = (function () {
     }).forEach(function (it) {
       var need = num(it.minimo) - num(it.actual), key = norm(it.nombre);
       ALMACENES.forEach(function (alm) {
-        if (need <= 0) return;
+        if (need <= 0 || blocked(s, alm)) return;
         rows.forEach(function (src) {
           if (need <= 0 || src.ubicacion !== alm || norm(src.nombre) !== key || num(src.actual) <= 0) return;
           var take = Math.min(need, num(src.actual));

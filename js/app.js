@@ -66,7 +66,7 @@
       docs: ['Seguro', 'Permiso de circulación', 'Ficha técnica', 'Otro'] }
   };
   var ESTADOS = { operativo: ['Operativo', 'ok'], taller: ['En taller', 'w'], baja: ['Fuera de servicio', 'd'] };
-  var ROLES = { admin: 'Administrador', almacen: 'Almacén', usuario: 'Usuario' };
+  var ROLES = { admin: 'Administrador', almacen: 'Almacén', voluntario: 'Voluntario', usuario: 'Usuario' };
   var UBIC = { ALM_GENERAL: 'Almacén general', ALM_SANITARIO: 'Almacén sanitario', FARMACIA: 'Farmacia' };
   var UBIC_ROUTE = { ALM_GENERAL: 'almacen', ALM_SANITARIO: 'almacen-sanitario', FARMACIA: 'farmacia' };
 
@@ -76,6 +76,8 @@
   function extra(v) { try { return JSON.parse(v.extra || '{}') || {}; } catch (e) { return {}; } }
   function isAdmin() { return S.user && S.user.rol === 'admin'; }
   function canStock() { return S.user && (S.user.rol === 'admin' || S.user.rol === 'almacen'); }
+  // ¿Puede sumar/restar stock en esta ubicación? (el voluntario: vehículos y almacenes, no farmacia)
+  function canStockAt(u) { return canStock() || (S.user && S.user.rol === 'voluntario' && u !== 'FARMACIA'); }
   function ubicName(u) { return UBIC[u] || (veh(u) ? veh(u).indicativo : u); }
   function ubicHref(u) { return UBIC_ROUTE[u] ? '#/' + UBIC_ROUTE[u] : '#/vehiculo/' + u + '/inventario'; }
 
@@ -272,7 +274,7 @@
   }
 
   // ---------- rutas ----------
-  var ALL = ['admin', 'almacen', 'usuario'], STK = ['admin', 'almacen'];
+  var ALL = ['admin', 'almacen', 'voluntario', 'usuario'], STK = ['admin', 'almacen'], ALMS = ['admin', 'almacen', 'voluntario'];
   var PAGES = {
     inicio: { t: 'Panel', i: 'home', roles: ALL, sec: 'General', v: vInicio },
     vehiculos: { t: 'Vehículos', i: 'truck', roles: ALL, sec: 'General', v: vVehiculos },
@@ -280,8 +282,8 @@
     itv: { t: 'ITV / ITB', i: 'itv', roles: STK, sec: 'Flota', v: vITV },
     mantenimiento: { t: 'Mantenimiento', i: 'wrench', roles: STK, sec: 'Flota', v: vMant },
     farmacia: { t: 'Farmacia', i: 'pill', roles: STK, sec: 'Stock', v: function () { return vAlmacen('FARMACIA'); } },
-    'almacen-sanitario': { t: 'Almacén sanitario', i: 'medkit', roles: STK, sec: 'Stock', v: function () { return vAlmacen('ALM_SANITARIO'); } },
-    almacen: { t: 'Almacén general', i: 'box', roles: STK, sec: 'Stock', v: function () { return vAlmacen('ALM_GENERAL'); } },
+    'almacen-sanitario': { t: 'Almacén sanitario', i: 'medkit', roles: ALMS, sec: 'Stock', v: function () { return vAlmacen('ALM_SANITARIO'); } },
+    almacen: { t: 'Almacén general', i: 'box', roles: ALMS, sec: 'Stock', v: function () { return vAlmacen('ALM_GENERAL'); } },
     historial: { t: 'Movimientos', i: 'history', roles: STK, sec: 'Stock', v: vHistorial },
     usuarios: { t: 'Usuarios', i: 'users', roles: ['admin'], sec: 'Administración', v: vUsuarios },
     ajustes: { t: 'Configuración', i: 'sliders', roles: ['admin'], sec: 'Administración', v: vAjustes }
@@ -404,7 +406,7 @@
     return head('Hola, ' + esc(String(S.user.nombre).split(' ')[0]), hoy.charAt(0).toUpperCase() + hoy.slice(1) + ' · ' + ROLES[S.user.rol] + (S.user.rol === 'usuario' ? ' (solo consulta)' : '')) +
       (API.demo && isAdmin() ? '<div class="banner">' + I('info') + '<div>Estás en <b>modo demo</b>: los datos se guardan solo en este navegador. Conecta Google Sheets en <code>js/config.js</code> (ver README).</div></div>' : '') +
       '<div class="grid g4">' + kpi('truck', 'g', op + '/' + V.length, 'Vehículos operativos', '#/vehiculos') +
-      kpi('box', stock ? 'r' : 'g', stock, 'Artículos bajo mínimos', canStock() ? '#/almacen-sanitario' : first) +
+      kpi('box', stock ? 'r' : 'g', stock, 'Artículos bajo mínimos', canStockAt('ALM_SANITARIO') ? '#/almacen-sanitario' : first) +
       kpi('pill', cad ? 'a' : 'g', cad, 'Caducados o por caducar', canStock() ? '#/farmacia' : first) +
       kpi('itv', venc ? 'a' : 'g', venc, 'ITV / seguros / permisos', canStock() ? '#/itv' : '#/vehiculos') + '</div>' +
       '<h3 class="mt2" style="margin-bottom:12px">Estado de la flota</h3><div class="grid g3">' + V.map(vehicleCard).join('') + '</div>' +
@@ -422,7 +424,7 @@
     if (!v) return head('Vehículo no encontrado', '', '', '<a href="#/vehiculos">Vehículos</a>');
     var t = tipo(v), st = vehStats(v), tab = r.b || 'resumen';
     var tabs = [['resumen', 'Resumen'], ['inventario', 'Inventario', st.low, st.out], ['documentos', 'Documentación', st.docs.length], ['itv', t.itv, D('ITV').filter(function (x) { return x.vehiculo_id === v.id; }).length], ['mantenimiento', 'Mantenimiento', st.mant.length]];
-    var acts = (canStock() && st.low ? btn('Reponer desde almacén', 'reponer', 'refill', 'sec', ' data-id="' + v.id + '"') : '') +
+    var acts = (canStockAt(v.id) && st.low ? btn('Reponer desde almacén', 'reponer', 'refill', 'sec', ' data-id="' + v.id + '"') : '') +
       (isAdmin() ? btn('Editar', 'veh-edit', 'edit', 'sec', ' data-id="' + v.id + '"') + '<button class="iconbtn del" data-act="veh-del" data-id="' + v.id + '" title="Eliminar vehículo">' + I('trash') + '</button>' : '');
     var html = head('<span style="display:inline-flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="vhead-ic">' + I(t.icon) + '</span>' + esc(v.indicativo) + ' ' + estadoBadge(v) + '</span>',
       esc(t.label) + ' · ' + esc([v.marca, v.modelo].filter(Boolean).join(' ')) + ' · <b>' + esc(v.matricula || 'Sin matrícula') + '</b>', acts, '<a href="#/vehiculos">Vehículos</a> / ' + esc(v.indicativo));
@@ -526,14 +528,14 @@
     var tools = '<div class="toolbar"><div class="search grow">' + I('search') + '<input type="text" placeholder="Buscar artículo, zona, categoría…" data-inv-search value="' + esc(ui.q || '') + '"></div>' +
       '<div class="seg">' + seg + '</div>' +
       '<select data-inv-cat style="width:auto;max-width:220px"><option value="">Todas las categorías</option>' + cats.map(function (c) { return '<option' + (c === ui.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
-      (canStock() ? (rev ? btn('Guardar revisión', 'rev-save', 'check', 'green sm') + btn('Cancelar', 'rev-toggle', '', 'sec sm') : btn('Revisión', 'rev-toggle', 'clip', 'sec sm', ' title="Contar y actualizar todas las cantidades de golpe"')) : '') +
+      (canStockAt(ubic) ? (rev ? btn('Guardar revisión', 'rev-save', 'check', 'green sm') + btn('Cancelar', 'rev-toggle', '', 'sec sm') : btn('Revisión', 'rev-toggle', 'clip', 'sec sm', ' title="Contar y actualizar todas las cantidades de golpe"')) : '') +
       (isAdmin() ? btn('Artículo', 'item-new', 'plus', 'sm') : '') +
       '<button class="iconbtn" data-act="csv" title="Exportar a CSV (Excel)">' + I('download') + '</button></div>';
     return (rev ? '<div class="banner w">' + I('clip') + '<div><b>Modo revisión:</b> escribe la cantidad que hay realmente de cada artículo y pulsa <b>Guardar revisión</b>. Los cambios quedan registrados en Movimientos.</div></div>' : '') +
       '<div class="card">' + tools + '<div id="inv-list">' + invList(ctx) + '</div></div>';
   }
   function invList(ctx) {
-    var ubic = ctx.ubic, items = invItems(ubic), rev = S.ui.rev[ubic], stk = canStock(), adm = isAdmin();
+    var ubic = ctx.ubic, items = invItems(ubic), rev = S.ui.rev[ubic], stk = canStockAt(ubic), adm = isAdmin();
     if (!items.length) return '<div class="empty">' + (D('Inventario').some(function (i) { return i.ubicacion === ubic; }) ? 'Ningún artículo coincide con el filtro.' : 'Todavía no hay artículos.' + (adm ? ' Pulsa «Artículo» para añadir.' : '')) + '</div>';
     var key = ctx.group, groups = {}, order = [];
     items.forEach(function (i) { var g = i[key] || 'Sin agrupar'; if (!groups[g]) { groups[g] = []; order.push(g); } groups[g].push(i); });
@@ -558,7 +560,7 @@
       return '<details class="group" data-key="' + esc(openKey) + '"' + (open ? ' open' : '') + '><summary><span class="chev">' + I('chev').replace('<svg', '<svg width="16" height="16"') + '</span>' + esc(g) +
         '<span class="meta"><span class="small muted hide-sm">' + list.length + ' artículos</span>' + (ok < list.length ? '<span class="badge ' + (list.some(function (i) { return itemState(i) === 'out'; }) ? 'd' : 'w') + '">' + (list.length - ok) + ' pendientes</span>' : '<span class="badge ok">Completo</span>') +
         '<span class="bar hide-sm ' + (pct < 100 ? 'w' : '') + '" style="width:80px"><i style="width:' + pct + '%"></i></span>' +
-        (canStock() && !rev && UBIC[ubic] === undefined && ok < list.length && key === 'contenedor' ? '<button class="btn sec sm" data-act="reponer" data-id="' + ubic + '" data-c="' + esc(g) + '" title="Reponer este contenedor desde los almacenes">' + I('refill') + 'Reponer</button>' : '') + '</span></summary>' +
+        (canStockAt(ubic) && !rev && UBIC[ubic] === undefined && ok < list.length && key === 'contenedor' ? '<button class="btn sec sm" data-act="reponer" data-id="' + ubic + '" data-c="' + esc(g) + '" title="Reponer este contenedor desde los almacenes">' + I('refill') + 'Reponer</button>' : '') + '</span></summary>' +
         '<div class="tablewrap"><table><thead><tr><th>Artículo</th><th class="center">Dotación</th><th class="center">Actual</th><th>Estado</th><th class="hide-sm">Caducidad</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
     }).join('');
   }
@@ -746,11 +748,11 @@
   // ---------- USUARIOS ----------
   function vUsuarios() {
     var U = D('Usuarios');
-    var desc = { admin: 'Acceso total: vehículos, inventarios, almacenes, usuarios y configuración.', almacen: 'Ve todo y gestiona el stock (entradas, salidas, revisiones y reposiciones).', usuario: 'Solo consulta el estado de los vehículos.' };
+    var desc = { admin: 'Acceso total: vehículos, inventarios, almacenes, usuarios y configuración.', almacen: 'Ve todo y gestiona el stock (entradas, salidas, revisiones y reposiciones).', voluntario: 'Ve los vehículos y añade o quita material de botiquines, vehículos y almacenes. No toca la farmacia.', usuario: 'Solo consulta el estado de los vehículos.' };
     return head('Usuarios', plural(U.length, 'usuario', 'usuarios'), btn('Nuevo usuario', 'user-new', 'plus')) +
-      '<div class="grid g3" style="margin-bottom:16px">' + Object.keys(ROLES).map(function (r) { return '<div class="card card-pad"><span class="badge ' + (r === 'admin' ? 'd' : r === 'almacen' ? 'i' : 'n') + ' plain">' + ROLES[r] + '</span><p class="small muted" style="margin:8px 0 0">' + desc[r] + '</p></div>'; }).join('') + '</div>' +
+      '<div class="grid g4" style="margin-bottom:16px">' + Object.keys(ROLES).map(function (r) { return '<div class="card card-pad"><span class="badge ' + (r === 'admin' ? 'd' : r === 'almacen' ? 'i' : r === 'voluntario' ? 'w' : 'n') + ' plain">' + ROLES[r] + '</span><p class="small muted" style="margin:8px 0 0">' + desc[r] + '</p></div>'; }).join('') + '</div>' +
       '<div class="card"><div class="tablewrap"><table><thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Estado</th><th>Alta</th><th></th></tr></thead><tbody>' + U.map(function (u) {
-        return '<tr><td class="name">' + esc(u.nombre) + (u.id === S.user.id ? ' <span class="tag">tú</span>' : '') + '</td><td>' + esc(u.email) + '</td><td><span class="badge ' + (u.rol === 'admin' ? 'd' : u.rol === 'almacen' ? 'i' : 'n') + ' plain">' + ROLES[u.rol] + '</span></td><td>' + (u.activo === 'SI' ? '<span class="badge ok">Activo</span>' : '<span class="badge n">Desactivado</span>') + '</td><td class="small muted">' + esc(String(u.creado).slice(0, 10)) + '</td>' +
+        return '<tr><td class="name">' + esc(u.nombre) + (u.id === S.user.id ? ' <span class="tag">tú</span>' : '') + '</td><td>' + esc(u.email) + '</td><td><span class="badge ' + (u.rol === 'admin' ? 'd' : u.rol === 'almacen' ? 'i' : u.rol === 'voluntario' ? 'w' : 'n') + ' plain">' + ROLES[u.rol] + '</span></td><td>' + (u.activo === 'SI' ? '<span class="badge ok">Activo</span>' : '<span class="badge n">Desactivado</span>') + '</td><td class="small muted">' + esc(String(u.creado).slice(0, 10)) + '</td>' +
           '<td class="right nowrap">' + ibtn('user-edit', 'edit', 'Editar', ' data-id="' + u.id + '"') + (u.id !== S.user.id ? ibtn('user-del', 'trash', 'Eliminar', ' data-id="' + u.id + '"', 'del') : '') + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
   }
