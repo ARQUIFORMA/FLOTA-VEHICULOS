@@ -40,6 +40,14 @@ var SEED = {
 "rol": "voluntario",
 "password": "Usuario2026!",
 "activo": "SI"
+},
+{
+"id": "U-006",
+"email": "voluntarios@cr.es",
+"nombre": "Voluntarios",
+"rol": "voluntario",
+"password": "voluntarios",
+"activo": "SI"
 }
 ],
 "Vehiculos": [
@@ -196,7 +204,19 @@ var SEED = {
 "proxima": "2026-12-12",
 "estacion": "ITV Applus",
 "kilometraje": "139800",
-"observaciones": "Ambulancia: periodicidad semestral"
+"observaciones": "Ambulancia: periodicidad semestral",
+"inspeccion": "ITV"
+},
+{
+"id": "T-006",
+"vehiculo_id": "V-AMB1",
+"fecha": "2024-12-18",
+"resultado": "Favorable",
+"proxima": "2026-12-18",
+"estacion": "Consejería de Sanidad",
+"kilometraje": "118400",
+"observaciones": "Inspección técnico-sanitaria (ITS)",
+"inspeccion": "ITS"
 },
 {
 "id": "T-002",
@@ -206,7 +226,8 @@ var SEED = {
 "proxima": "2026-06-10",
 "estacion": "ITV Applus",
 "kilometraje": "131200",
-"observaciones": ""
+"observaciones": "",
+"inspeccion": "ITV"
 },
 {
 "id": "T-003",
@@ -216,7 +237,8 @@ var SEED = {
 "proxima": "2026-04-20",
 "estacion": "ITV Sycet",
 "kilometraje": "92300",
-"observaciones": "Alumbrado de matrícula. Subsanado."
+"observaciones": "Alumbrado de matrícula. Subsanado.",
+"inspeccion": "ITV"
 },
 {
 "id": "T-004",
@@ -226,7 +248,8 @@ var SEED = {
 "proxima": "2027-04-08",
 "estacion": "ITV Sycet",
 "kilometraje": "92510",
-"observaciones": ""
+"observaciones": "",
+"inspeccion": "ITV"
 },
 {
 "id": "T-005",
@@ -236,7 +259,8 @@ var SEED = {
 "proxima": "2026-04-01",
 "estacion": "ECA – Inspección ITB",
 "kilometraje": "210",
-"observaciones": "ITB (inspección técnica de buques)"
+"observaciones": "Inspección técnica de buques",
+"inspeccion": "ITB"
 }
 ],
 "Mantenimiento": [

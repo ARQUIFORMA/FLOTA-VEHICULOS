@@ -53,16 +53,16 @@
 
   // ---------- configuración de tipos ----------
   var TIPOS = {
-    ambulancia: { label: 'Ambulancia', icon: 'ambulancia', itv: 'ITV', km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula',
+    ambulancia: { label: 'Ambulancia', icon: 'ambulancia', itv: 'ITV', insp: ['ITV', 'ITS'], km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula',
       extra: [['tipo_ambulancia', 'Tipo de ambulancia'], ['plazas', 'Plazas'], ['oxigeno', 'Oxígeno'], ['desa', 'DESA / monitor'], ['emisora', 'Emisora']],
       docs: ['Seguro', 'Permiso de circulación', 'Ficha técnica', 'Certificado técnico-sanitario', 'Tarjeta de transporte', 'Otro'] },
-    todoterreno: { label: 'Todoterreno', icon: 'todoterreno', itv: 'ITV', km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula',
+    todoterreno: { label: 'Todoterreno', icon: 'todoterreno', itv: 'ITV', insp: ['ITV'], km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula',
       extra: [['traccion', 'Tracción'], ['plazas', 'Plazas'], ['cabrestante', 'Cabrestante'], ['enganche', 'Enganche remolque'], ['emisora', 'Emisora']],
       docs: ['Seguro', 'Permiso de circulación', 'Ficha técnica', 'Tarjeta de transporte', 'Otro'] },
-    embarcacion: { label: 'Embarcación', icon: 'embarcacion', itv: 'ITB', km: 'Horas de motor', kmU: 'h', mat: 'Matrícula / folio',
+    embarcacion: { label: 'Embarcación', icon: 'embarcacion', itv: 'ITB', insp: ['ITB'], km: 'Horas de motor', kmU: 'h', mat: 'Matrícula / folio',
       extra: [['nombre', 'Nombre de la embarcación'], ['eslora', 'Eslora (m)'], ['manga', 'Manga (m)'], ['casco', 'Casco'], ['motor', 'Motor'], ['potencia', 'Potencia (CV)'], ['capacidad', 'Capacidad (personas)'], ['categoria', 'Categoría de navegación'], ['remolque', 'Matrícula del remolque']],
       docs: ['Seguro', 'Certificado de navegabilidad', 'Permiso de navegación', 'Licencia / Rol de despacho', 'Otro'] },
-    otro: { label: 'Otro vehículo', icon: 'truck', itv: 'ITV', km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula', extra: [['plazas', 'Plazas']],
+    otro: { label: 'Otro vehículo', icon: 'truck', itv: 'ITV', insp: ['ITV'], km: 'Kilometraje (km)', kmU: 'km', mat: 'Matrícula', extra: [['plazas', 'Plazas']],
       docs: ['Seguro', 'Permiso de circulación', 'Ficha técnica', 'Otro'] }
   };
   var ESTADOS = { operativo: ['Operativo', 'ok'], taller: ['En taller', 'w'], baja: ['Fuera de servicio', 'd'] };
@@ -117,7 +117,14 @@
   }
   function estadoBadge(v) { var e = ESTADOS[v.estado] || [v.estado || '—', 'n']; return '<span class="badge ' + e[1] + '">' + esc(e[0]) + '</span>'; }
 
-  function lastITV(vid) { return D('ITV').filter(function (r) { return r.vehiculo_id === vid; }).sort(function (a, b) { return String(b.fecha).localeCompare(a.fecha); })[0]; }
+  var INSP = { ITV: 'ITV', ITS: 'ITS', ITB: 'ITB' };
+  var INSP_LARGO = { ITV: 'ITV (Inspección Técnica de Vehículos)', ITS: 'ITS (Inspección Técnico-Sanitaria)', ITB: 'ITB (Inspección Técnica de Buques)' };
+  function inspOf(r) { return r.inspeccion || (tipo(veh(r.vehiculo_id)).insp[0]); }
+  function lastITV(vid, k) {
+    k = k || tipo(veh(vid)).insp[0];
+    return D('ITV').filter(function (r) { return r.vehiculo_id === vid && inspOf(r) === k; }).sort(function (a, b) { return String(b.fecha).localeCompare(a.fecha); })[0];
+  }
+  function inspMap(v) { var m = {}; tipo(v).insp.forEach(function (k) { m[k] = lastITV(v.id, k); }); return m; }
   function vehStats(v) {
     var items = D('Inventario').filter(function (i) { return i.ubicacion === v.id; });
     var ok = items.filter(function (i) { return itemState(i) === 'ok'; }).length;
@@ -128,7 +135,7 @@
       out: items.filter(function (i) { return itemState(i) === 'out'; }).length,
       cad: items.filter(function (i) { var c = cadState(i); return c === 'exp' || c === 'soon'; }).length,
       pct: items.length ? Math.round(ok * 100 / items.length) : 100,
-      itv: lastITV(v.id), seguro: seguro, docs: docs,
+      itv: lastITV(v.id), insp: inspMap(v), seguro: seguro, docs: docs,
       mant: D('Mantenimiento').filter(function (m) { return m.vehiculo_id === v.id && m.estado !== 'Hecho'; })
     };
   }
@@ -138,10 +145,13 @@
     D('Vehiculos').forEach(function (v) {
       var st = vehStats(v), n = '<b>' + esc(v.indicativo) + '</b>', t = tipo(v);
       if (v.estado && v.estado !== 'operativo') A.push({ n: v.estado === 'baja' ? 'd' : 'w', t: n + (v.estado === 'taller' ? ' está en taller' : ' está fuera de servicio'), h: '#/vehiculo/' + v.id, k: 'veh' });
-      if (st.itv) {
-        var d = days(st.itv.proxima);
-        if (d !== null && d <= W) A.push({ n: d < 0 ? 'd' : 'w', t: t.itv + ' de ' + n + (d < 0 ? ' vencida desde el ' + fdate(st.itv.proxima) : ' en ' + plural(d, 'día', 'días')), h: '#/vehiculo/' + v.id + '/itv', k: 'venc' });
-      } else A.push({ n: 'w', t: n + ' no tiene ' + t.itv + ' registrada', h: '#/vehiculo/' + v.id + '/itv', k: 'venc' });
+      t.insp.forEach(function (k) {
+        var r = st.insp[k];
+        if (r) {
+          var d = days(r.proxima);
+          if (d !== null && d <= W) A.push({ n: d < 0 ? 'd' : 'w', t: k + ' de ' + n + (d < 0 ? ' vencida desde el ' + fdate(r.proxima) : ' en ' + plural(d, 'día', 'días')), h: '#/vehiculo/' + v.id + '/itv', k: 'venc' });
+        } else A.push({ n: 'w', t: n + ' no tiene ' + k + ' registrada', h: '#/vehiculo/' + v.id + '/itv', k: 'venc' });
+      });
       if (!st.seguro) A.push({ n: 'd', t: n + ' no tiene seguro registrado', h: '#/vehiculo/' + v.id + '/documentos', k: 'venc' });
       st.docs.forEach(function (doc) {
         var dd = days(doc.vencimiento);
@@ -279,12 +289,13 @@
     inicio: { t: 'Panel', i: 'home', roles: ALL, sec: 'General', v: vInicio },
     vehiculos: { t: 'Vehículos', i: 'truck', roles: ALL, sec: 'General', v: vVehiculos },
     vehiculo: { hidden: true, roles: ALL, v: vVehiculo, parent: 'vehiculos' },
-    itv: { t: 'ITV / ITB', i: 'itv', roles: STK, sec: 'Flota', v: vITV },
+    itv: { t: 'ITV / ITS / ITB', i: 'itv', roles: STK, sec: 'Flota', v: vITV },
     mantenimiento: { t: 'Mantenimiento', i: 'wrench', roles: STK, sec: 'Flota', v: vMant },
     farmacia: { t: 'Farmacia', i: 'pill', roles: STK, sec: 'Stock', v: function () { return vAlmacen('FARMACIA'); } },
     'almacen-sanitario': { t: 'Almacén sanitario', i: 'medkit', roles: ALMS, sec: 'Stock', v: function () { return vAlmacen('ALM_SANITARIO'); } },
     almacen: { t: 'Almacén general', i: 'box', roles: ALMS, sec: 'Stock', v: function () { return vAlmacen('ALM_GENERAL'); } },
     historial: { t: 'Movimientos', i: 'history', roles: STK, sec: 'Stock', v: vHistorial },
+    revisiones: { t: 'Revisiones', i: 'clip', roles: ['admin'], sec: 'Administración', v: vRevisiones },
     usuarios: { t: 'Usuarios', i: 'users', roles: ['admin'], sec: 'Administración', v: vUsuarios },
     ajustes: { t: 'Configuración', i: 'sliders', roles: ['admin'], sec: 'Administración', v: vAjustes }
   };
@@ -304,7 +315,7 @@
       }
     }
     if (k === 'itv') {
-      D('Vehiculos').forEach(function (v) { var l = lastITV(v.id); var d = l ? days(l.proxima) : -1; if (d === null || d <= CFG.DIAS_AVISO_VENCIMIENTO) { n++; } });
+      D('Vehiculos').forEach(function (v) { tipo(v).insp.forEach(function (k) { var l = lastITV(v.id, k); var d = l ? days(l.proxima) : -1; if (d === null || d <= CFG.DIAS_AVISO_VENCIMIENTO) { n++; } }); });
       w = true;
     }
     if (k === 'mantenimiento') { n = D('Mantenimiento').filter(function (m) { return m.estado !== 'Hecho'; }).length; w = true; }
@@ -325,14 +336,14 @@
       var on = r.page === k || page.parent === k;
       nav += '<a href="#/' + k + '" class="' + (on ? 'on' : '') + '">' + I(p.i) + '<span>' + p.t + '</span>' + navCount(k) + '</a>';
     });
-    var ini = (S.user.nombre || S.user.email).trim().charAt(0).toUpperCase();
+    var ini = (S.user.apodo || S.user.nombre || S.user.email).trim().charAt(0).toUpperCase();
     var body;
     try { body = page.v(r); } catch (e) { console.error(e); body = '<div class="banner w">' + I('alert') + 'Error al mostrar la página: ' + esc(e.message) + '</div>'; }
     app.innerHTML =
       '<header class="topbar"><button class="hamb" data-act="nav" aria-label="Menú">' + I('menu') + '</button>' +
       '<a class="brand" href="#/inicio" style="color:#fff"><img src="img/logo.svg" alt=""><div><b>' + esc(CFG.NOMBRE_APP) + '</b><span>' + esc(CFG.NOMBRE_ORGANIZACION) + '</span></div></a>' +
       '<div class="spacer"></div>' + (API.demo ? '<span class="demo-pill hide-sm" title="Los datos se guardan en este navegador">Modo demo</span>' : '') +
-      '<button class="userchip" data-act="usermenu"><div class="who"><b>' + esc(S.user.nombre) + '</b><small>' + ROLES[S.user.rol] + '</small></div><div class="av">' + esc(ini) + '</div></button></header>' +
+      '<button class="userchip" data-act="usermenu"><div class="who"><b>' + esc(S.user.apodo || S.user.nombre) + '</b><small>' + ROLES[S.user.rol] + (S.user.apodo ? ' · ' + esc(S.user.nombre) : '') + '</small></div><div class="av">' + esc(ini) + '</div></button></header>' +
       '<div class="loading-bar ' + (S.pending > 0 ? '' : 'hidden') + '" id="loadbar"></div>' +
       '<nav class="sidebar nav">' + nav + '</nav>' +
       '<main class="main" data-act-close-nav>' + body + '</main>';
@@ -351,7 +362,7 @@
   // ---------- LOGIN ----------
   function vLogin() {
     var demo = API.demo ? '<div class="demo-box"><b>Modo demo</b> · cuentas de prueba (toca para rellenar):' +
-      [['elias@gmail.com', 'Admin2026!', 'Administrador'], ['almacen@prueba.com', 'Almacen2026!', 'Almacén'], ['tecnico1@prueba.com', 'Usuario2026!', 'Usuario']].map(function (u) {
+      [['elias@gmail.com', 'Admin2026!', 'Administrador'], ['almacen@prueba.com', 'Almacen2026!', 'Almacén'], ['voluntarios@cr.es', 'voluntarios', 'Voluntarios'], ['tecnico1@prueba.com', 'Usuario2026!', 'Usuario']].map(function (u) {
         return '<button type="button" data-act="fill" data-e="' + u[0] + '" data-p="' + u[1] + '"><span>' + u[0] + '</span><span>' + u[2] + '</span></button>';
       }).join('') + '</div>' : '';
     return '<div class="login"><section class="hero"><div><img src="img/logo.svg" alt=""><h1>' + esc(CFG.NOMBRE_APP) + '</h1><p>Control de vehículos, ITV, mantenimiento, farmacia y almacenes de ' + esc(CFG.NOMBRE_ORGANIZACION) + '.</p>' +
@@ -360,6 +371,7 @@
       '<div id="loginerr"></div>' +
       '<label class="f"><span>Email</span><input type="email" name="email" required autocomplete="username"></label>' +
       '<label class="f"><span>Contraseña</span><input type="password" name="password" required autocomplete="current-password"></label>' +
+      '<label class="f"><span>Apodo <em class="muted" style="font-weight:500;font-style:normal">(solo voluntarios)</em></span><input type="text" name="apodo" maxlength="60" autocomplete="off" placeholder="Ej. Elías González"><small>Si entras con la cuenta de voluntarios, escribe tu nombre y apellido para que quede registrado quién hace la revisión.</small></label>' +
       '<button class="btn" type="submit">Entrar</button>' + demo + '</form></section></div>';
   }
   document.addEventListener('submit', function (e) {
@@ -367,7 +379,7 @@
     e.preventDefault();
     var f = e.target, b = f.querySelector('button[type=submit]');
     b.disabled = true; b.textContent = 'Entrando…';
-    API.call({ action: 'login', email: f.email.value, password: f.password.value }).then(function (res) {
+    API.call({ action: 'login', email: f.email.value, password: f.password.value, apodo: f.apodo.value }).then(function (res) {
       b.disabled = false; b.textContent = 'Entrar';
       if (!res.ok) { $('#loginerr').innerHTML = '<div class="err">' + esc(res.error) + '</div>'; return; }
       S.token = res.token; S.user = res.user; S.data = res.data;
@@ -380,10 +392,10 @@
   function vehicleCard(v) {
     var st = vehStats(v), t = tipo(v);
     var barCls = st.out ? 'd' : st.low ? 'w' : '';
-    return '<div class="card vcard" data-act="go" data-h="#/vehiculo/' + v.id + '"><div class="top"><div class="vic">' + I(t.icon) + '</div><div style="min-width:0;flex:1">' +
+    return '<div class="card vcard" data-act="go" data-h="#/vehiculo/' + v.id + '">' + (v.foto ? '<img class="vphoto" src="' + esc(v.foto) + '" alt="Foto de ' + esc(v.indicativo) + '" loading="lazy">' : '') + '<div class="top"><div class="vic">' + I(t.icon) + '</div><div style="min-width:0;flex:1">' +
       '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><h3>' + esc(v.indicativo) + '</h3>' + estadoBadge(v) + '</div>' +
       '<div class="muted small">' + esc(t.label) + ' · ' + esc([v.marca, v.modelo].filter(Boolean).join(' ')) + '</div><span class="plate">' + esc(v.matricula || 'Sin matrícula') + '</span></div></div>' +
-      '<div class="rows"><div class="row"><span>' + t.itv + '</span>' + dueBadge(st.itv && st.itv.proxima, 'Sin registrar') + '</div>' +
+      '<div class="rows">' + t.insp.map(function (k) { return '<div class="row"><span>' + k + '</span>' + dueBadge(st.insp[k] && st.insp[k].proxima, 'Sin registrar') + '</div>'; }).join('') +
       '<div class="row"><span>Seguro</span>' + (st.seguro ? dueBadge(st.seguro.vencimiento) : '<span class="badge d">Sin seguro</span>') + '</div>' +
       '<div class="row"><span>Dotación</span><b>' + st.pct + '%</b></div><div class="bar ' + barCls + '"><i style="width:' + st.pct + '%"></i></div>' +
       '<div class="row small"><span>' + (st.low ? plural(st.low, 'artículo pendiente', 'artículos pendientes') : 'Inventario completo') + '</span><span class="muted">' + (st.mant.length ? plural(st.mant.length, 'mantenimiento abierto', 'mantenimientos abiertos') : '') + '</span></div></div></div>';
@@ -403,13 +415,14 @@
     var hoy = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     var kpi = function (ic, cls, n, label, h) { return '<div class="card kpi" data-act="go" data-h="' + h + '"><div class="ic ' + cls + '">' + I(ic) + '</div><div><b>' + n + '</b><span>' + label + '</span></div></div>'; };
     var first = V[0] ? '#/vehiculo/' + V[0].id + '/inventario' : '#/vehiculos';
-    return head('Hola, ' + esc(String(S.user.nombre).split(' ')[0]), hoy.charAt(0).toUpperCase() + hoy.slice(1) + ' · ' + ROLES[S.user.rol] + (S.user.rol === 'usuario' ? ' (solo consulta)' : '')) +
+    return head('Hola, ' + esc(String(S.user.apodo || S.user.nombre).split(' ')[0]), hoy.charAt(0).toUpperCase() + hoy.slice(1) + ' · ' + ROLES[S.user.rol] + (S.user.rol === 'usuario' ? ' (solo consulta)' : '')) +
       (API.demo && isAdmin() ? '<div class="banner">' + I('info') + '<div>Estás en <b>modo demo</b>: los datos se guardan solo en este navegador. Conecta Google Sheets en <code>js/config.js</code> (ver README).</div></div>' : '') +
       '<div class="grid g4">' + kpi('truck', 'g', op + '/' + V.length, 'Vehículos operativos', '#/vehiculos') +
       kpi('box', stock ? 'r' : 'g', stock, 'Artículos bajo mínimos', canStockAt('ALM_SANITARIO') ? '#/almacen-sanitario' : first) +
       kpi('pill', cad ? 'a' : 'g', cad, 'Caducados o por caducar', canStock() ? '#/farmacia' : first) +
       kpi('itv', venc ? 'a' : 'g', venc, 'ITV / seguros / permisos', canStock() ? '#/itv' : '#/vehiculos') + '</div>' +
       '<h3 class="mt2" style="margin-bottom:12px">Estado de la flota</h3><div class="grid g3">' + V.map(vehicleCard).join('') + '</div>' +
+      (isAdmin() ? '<div class="card mt2"><div class="card-head"><h3>Últimas revisiones</h3><div class="actions"><a class="btn sec sm" href="#/revisiones">Ver todas</a></div></div><div class="revs">' + (D('Revisiones').length ? D('Revisiones').slice(0, 5).map(function (r) { return revItem(r, false); }).join('') : '<div class="empty">Aún no hay revisiones.</div>') + '</div></div>' : '') +
       '<div class="card mt2"><div class="card-head"><h3>Avisos</h3><span class="badge ' + (A.length ? 'd' : 'ok') + ' plain">' + A.length + '</span></div>' + alertList(A) + '</div>';
   }
 
@@ -423,7 +436,7 @@
     var v = veh(r.a);
     if (!v) return head('Vehículo no encontrado', '', '', '<a href="#/vehiculos">Vehículos</a>');
     var t = tipo(v), st = vehStats(v), tab = r.b || 'resumen';
-    var tabs = [['resumen', 'Resumen'], ['inventario', 'Inventario', st.low, st.out], ['documentos', 'Documentación', st.docs.length], ['itv', t.itv, D('ITV').filter(function (x) { return x.vehiculo_id === v.id; }).length], ['mantenimiento', 'Mantenimiento', st.mant.length]];
+    var tabs = [['resumen', 'Resumen'], ['inventario', 'Inventario', st.low, st.out], ['documentos', 'Documentación', st.docs.length], ['itv', 'Inspecciones', D('ITV').filter(function (x) { return x.vehiculo_id === v.id; }).length], ['mantenimiento', 'Mantenimiento', st.mant.length]];
     var acts = (canStockAt(v.id) && st.low ? btn('Reponer desde almacén', 'reponer', 'refill', 'sec', ' data-id="' + v.id + '"') : '') +
       (isAdmin() ? btn('Editar', 'veh-edit', 'edit', 'sec', ' data-id="' + v.id + '"') + '<button class="iconbtn del" data-act="veh-del" data-id="' + v.id + '" title="Eliminar vehículo">' + I('trash') + '</button>' : '');
     var html = head('<span style="display:inline-flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="vhead-ic">' + I(t.icon) + '</span>' + esc(v.indicativo) + ' ' + estadoBadge(v) + '</span>',
@@ -443,12 +456,15 @@
     var cont = {};
     st.items.forEach(function (i) { var c = cont[i.contenedor] = cont[i.contenedor] || { t: 0, ok: 0 }; c.t++; if (itemState(i) === 'ok') c.ok++; });
     var A = alerts().filter(function (a) { return a.h.indexOf('/vehiculo/' + v.id) >= 0; });
-    return html + '<div class="grid g2"><div class="card"><div class="card-head"><h3>Ficha técnica</h3></div><div class="card-pad"><div class="dl">' +
+    var fotoCard = v.foto
+      ? '<div class="card photo-card"><img src="' + esc(v.foto) + '" alt="Foto de ' + esc(v.indicativo) + '">' + (isAdmin() ? '<div class="photo-acts">' + btn('Cambiar foto', 'foto', 'edit', 'sec sm', ' data-id="' + v.id + '"') + btn('Quitar', 'foto-del', 'trash', 'sec sm', ' data-id="' + v.id + '"') + '</div>' : '') + '</div>'
+      : (isAdmin() ? '<button class="card photo-empty" data-act="foto" data-id="' + v.id + '">' + I('plus') + '<b>Añadir foto del vehículo</b><span class="small muted">JPG o PNG · desde el móvil puedes hacerla con la cámara</span></button>' : '');
+    return html + '<div class="grid g2"><div>' + fotoCard + '<div class="card' + (fotoCard ? ' mt' : '') + '"><div class="card-head"><h3>Ficha técnica</h3></div><div class="card-pad"><div class="dl">' +
       rows.map(function (x) { return '<div>' + esc(x[0]) + '</div><div>' + (x[1] ? esc(x[1]) : '<span class="muted">—</span>') + '</div>'; }).join('') + exHtml + '</div>' +
-      (v.observaciones ? '<p class="muted" style="margin:14px 0 0"><b>Observaciones:</b> ' + esc(v.observaciones) + '</p>' : '') + '</div></div>' +
+      (v.observaciones ? '<p class="muted" style="margin:14px 0 0"><b>Observaciones:</b> ' + esc(v.observaciones) + '</p>' : '') + '</div></div></div>' +
       '<div><div class="card"><div class="card-head"><h3>Estado</h3></div><div class="card-pad"><div class="dl">' +
       '<div>Estado</div><div>' + estadoBadge(v) + '</div>' +
-      '<div>Próxima ' + t.itv + '</div><div>' + dueBadge(st.itv && st.itv.proxima, 'Sin registrar') + '</div>' +
+      t.insp.map(function (k) { return '<div>Próxima ' + k + '</div><div>' + dueBadge(st.insp[k] && st.insp[k].proxima, 'Sin registrar') + '</div>'; }).join('') +
       '<div>Seguro</div><div>' + (st.seguro ? dueBadge(st.seguro.vencimiento) + ' <span class="small muted">' + esc(st.seguro.entidad) + '</span>' : '<span class="badge d">Sin seguro</span>') + '</div>' +
       '<div>Mantenimiento</div><div>' + (st.mant.length ? '<span class="badge w">' + plural(st.mant.length, 'abierto', 'abiertos') + '</span>' : '<span class="badge ok">Al día</span>') + '</div>' +
       '<div>Caducidades</div><div>' + (st.cad ? '<span class="badge w">' + plural(st.cad, 'artículo', 'artículos') + '</span>' : '<span class="badge ok">Sin avisos</span>') + '</div></div>' +
@@ -528,40 +544,52 @@
     var tools = '<div class="toolbar"><div class="search grow">' + I('search') + '<input type="text" placeholder="Buscar artículo, zona, categoría…" data-inv-search value="' + esc(ui.q || '') + '"></div>' +
       '<div class="seg">' + seg + '</div>' +
       '<select data-inv-cat style="width:auto;max-width:220px"><option value="">Todas las categorías</option>' + cats.map(function (c) { return '<option' + (c === ui.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
-      (canStockAt(ubic) ? (rev ? btn('Guardar revisión', 'rev-save', 'check', 'green sm') + btn('Cancelar', 'rev-toggle', '', 'sec sm') : btn('Revisión', 'rev-toggle', 'clip', 'sec sm', ' title="Contar y actualizar todas las cantidades de golpe"')) : '') +
+      (canStockAt(ubic) ? (rev ? btn('Finalizar revisión', 'rev-save', 'check', 'green sm') + btn('Cancelar', 'rev-toggle', '', 'sec sm') : btn('Hacer revisión', 'rev-toggle', 'clip', 'sec sm', ' title="Contar todo el material y guardar la revisión"')) : '') +
       (isAdmin() ? btn('Artículo', 'item-new', 'plus', 'sm') : '') +
       '<button class="iconbtn" data-act="csv" title="Exportar a CSV (Excel)">' + I('download') + '</button></div>';
-    return (rev ? '<div class="banner w">' + I('clip') + '<div><b>Modo revisión:</b> escribe la cantidad que hay realmente de cada artículo y pulsa <b>Guardar revisión</b>. Los cambios quedan registrados en Movimientos.</div></div>' : '') +
+    return (rev ? '<div class="banner w">' + I('clip') + '<div><b>Revisión en curso' + (S.user.apodo ? ' · ' + esc(S.user.apodo) : '') + ':</b> abre cada cajón, corrige la cantidad que hay realmente y pulsa <b>Finalizar revisión</b>. Si todo está bien, pulsa Finalizar igualmente: queda registrado quién la hizo y cuándo.</div></div>' : '') +
       '<div class="card">' + tools + '<div id="inv-list">' + invList(ctx) + '</div></div>';
   }
+  function itemRow(i, rev, stk, adm) {
+    var s = itemState(i), sino = i.control === 'sino', actual;
+    if (rev) actual = sino ? '<select class="qty" data-rev="' + i.id + '"><option value="1"' + (num(i.actual) > 0 ? ' selected' : '') + '>Sí</option><option value="0"' + (num(i.actual) > 0 ? '' : ' selected') + '>No</option></select>'
+      : '<input type="number" min="0" step="any" class="qty" data-rev="' + i.id + '" value="' + esc(fnum(i.actual)) + '">';
+    else if (stk && sino) actual = '<button class="btn sec sm" data-act="sino" data-id="' + i.id + '">' + (num(i.actual) > 0 ? 'Sí' : 'No') + '</button>';
+    else if (stk) actual = '<span class="stepper"><button data-act="inc" data-id="' + i.id + '" data-d="-1" aria-label="Restar">−</button><b>' + fnum(i.actual) + '</b><button data-act="inc" data-id="' + i.id + '" data-d="1" aria-label="Sumar">+</button></span>';
+    else actual = '<b>' + (sino ? (num(i.actual) > 0 ? 'Sí' : 'No') : fnum(i.actual)) + '</b>';
+    return '<tr class="' + (s === 'out' ? 'out' : s === 'low' ? 'low' : '') + '"><td><div class="name">' + esc(i.nombre) + '</div><div class="small muted"><span class="tag">' + esc(i.categoria || 'Sin categoría') + '</span>' + (i.lote ? ' · Lote ' + esc(i.lote) : '') + (i.notas ? ' · ' + esc(i.notas) : '') + '</div></td>' +
+      '<td class="num">' + (sino ? '—' : fnum(i.minimo) + ' <span class="small muted">' + esc(i.unidad || '') + '</span>') + '</td><td class="num">' + actual + '</td><td>' + stateBadge(i) + '</td><td class="hide-sm">' + cadBadge(i) + '</td>' +
+      '<td class="right nowrap">' + (stk && !rev && !sino ? ibtn('mov', 'move', 'Entrada / salida', ' data-id="' + i.id + '"') : '') + (adm && !rev ? ibtn('item-edit', 'edit', 'Editar', ' data-id="' + i.id + '"') + ibtn('item-del', 'trash', 'Eliminar', ' data-id="' + i.id + '"', 'del') : '') + '</td></tr>';
+  }
+  function groupMeta(list) {
+    var ok = list.filter(function (i) { return itemState(i) === 'ok'; }).length, pct = Math.round(ok * 100 / list.length);
+    return { ok: ok, pct: pct, html: '<span class="small muted hide-sm">' + plural(list.length, 'artículo', 'artículos') + '</span>' + (ok < list.length ? '<span class="badge ' + (list.some(function (i) { return itemState(i) === 'out'; }) ? 'd' : 'w') + '">' + (list.length - ok) + ' pendientes</span>' : '<span class="badge ok">Completo</span>') };
+  }
+  var CHEV = function () { return '<span class="chev">' + I('chev').replace('<svg', '<svg width="16" height="16"') + '</span>'; };
+  var THEAD = '<thead><tr><th>Artículo</th><th class="center">Dotación</th><th class="center">Actual</th><th>Estado</th><th class="hide-sm">Caducidad</th><th></th></tr></thead>';
   function invList(ctx) {
     var ubic = ctx.ubic, items = invItems(ubic), rev = S.ui.rev[ubic], stk = canStockAt(ubic), adm = isAdmin();
     if (!items.length) return '<div class="empty">' + (D('Inventario').some(function (i) { return i.ubicacion === ubic; }) ? 'Ningún artículo coincide con el filtro.' : 'Todavía no hay artículos.' + (adm ? ' Pulsa «Artículo» para añadir.' : '')) + '</div>';
-    var key = ctx.group, groups = {}, order = [];
-    items.forEach(function (i) { var g = i[key] || 'Sin agrupar'; if (!groups[g]) { groups[g] = []; order.push(g); } groups[g].push(i); });
-    var showSub = key === 'contenedor';
-    var filtered = (S.ui.inv[ubic].q || S.ui.inv[ubic].f !== 'todo' || S.ui.inv[ubic].cat);
-    return order.map(function (g, gi) {
-      var list = groups[g], ok = list.filter(function (i) { return itemState(i) === 'ok'; }).length, pct = Math.round(ok * 100 / list.length);
-      var openKey = ubic + '|' + g, open = S.ui.open[openKey] !== undefined ? S.ui.open[openKey] : (filtered || rev || gi === 0 || ok < list.length);
-      var rows = '', lastZone = null;
-      list.forEach(function (i) {
-        if (showSub && i.zona !== lastZone) { lastZone = i.zona; rows += '<tr><td colspan="6" class="zone">' + esc(i.zona || 'General') + '</td></tr>'; }
-        var s = itemState(i), sino = i.control === 'sino', actual;
-        if (rev) actual = sino ? '<select class="qty" data-rev="' + i.id + '"><option value="1"' + (num(i.actual) > 0 ? ' selected' : '') + '>Sí</option><option value="0"' + (num(i.actual) > 0 ? '' : ' selected') + '>No</option></select>'
-          : '<input type="number" min="0" step="any" class="qty" data-rev="' + i.id + '" value="' + esc(fnum(i.actual)) + '">';
-        else if (stk && sino) actual = '<button class="btn sec sm" data-act="sino" data-id="' + i.id + '">' + (num(i.actual) > 0 ? 'Sí' : 'No') + '</button>';
-        else if (stk) actual = '<span class="stepper"><button data-act="inc" data-id="' + i.id + '" data-d="-1" aria-label="Restar">−</button><b>' + fnum(i.actual) + '</b><button data-act="inc" data-id="' + i.id + '" data-d="1" aria-label="Sumar">+</button></span>';
-        else actual = '<b>' + (sino ? (num(i.actual) > 0 ? 'Sí' : 'No') : fnum(i.actual)) + '</b>';
-        rows += '<tr class="' + (s === 'out' ? 'out' : s === 'low' ? 'low' : '') + '"><td><div class="name">' + esc(i.nombre) + '</div><div class="small muted">' + (!showSub && i.zona && key !== 'zona' ? esc(i.zona) + ' · ' : '') + '<span class="tag">' + esc(i.categoria || 'Sin categoría') + '</span>' + (i.lote ? ' · Lote ' + esc(i.lote) : '') + (i.notas ? ' · ' + esc(i.notas) : '') + '</div></td>' +
-          '<td class="num">' + (sino ? '—' : fnum(i.minimo) + ' <span class="small muted">' + esc(i.unidad || '') + '</span>') + '</td><td class="num">' + actual + '</td><td>' + stateBadge(i) + '</td><td class="hide-sm">' + cadBadge(i) + '</td>' +
-          '<td class="right nowrap">' + (stk && !rev && !sino ? ibtn('mov', 'move', 'Entrada / salida', ' data-id="' + i.id + '"') : '') + (adm && !rev ? ibtn('item-edit', 'edit', 'Editar', ' data-id="' + i.id + '"') + ibtn('item-del', 'trash', 'Eliminar', ' data-id="' + i.id + '"', 'del') : '') + '</td></tr>';
-      });
-      return '<details class="group" data-key="' + esc(openKey) + '"' + (open ? ' open' : '') + '><summary><span class="chev">' + I('chev').replace('<svg', '<svg width="16" height="16"') + '</span>' + esc(g) +
-        '<span class="meta"><span class="small muted hide-sm">' + list.length + ' artículos</span>' + (ok < list.length ? '<span class="badge ' + (list.some(function (i) { return itemState(i) === 'out'; }) ? 'd' : 'w') + '">' + (list.length - ok) + ' pendientes</span>' : '<span class="badge ok">Completo</span>') +
-        '<span class="bar hide-sm ' + (pct < 100 ? 'w' : '') + '" style="width:80px"><i style="width:' + pct + '%"></i></span>' +
-        (canStockAt(ubic) && !rev && UBIC[ubic] === undefined && ok < list.length && key === 'contenedor' ? '<button class="btn sec sm" data-act="reponer" data-id="' + ubic + '" data-c="' + esc(g) + '" title="Reponer este contenedor desde los almacenes">' + I('refill') + 'Reponer</button>' : '') + '</span></summary>' +
-        '<div class="tablewrap"><table><thead><tr><th>Artículo</th><th class="center">Dotación</th><th class="center">Actual</th><th>Estado</th><th class="hide-sm">Caducidad</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
+    var key = ctx.group, nested = key === 'contenedor';
+    var ui = S.ui.inv[ubic], filtered = !!(ui.q || ui.f !== 'todo' || ui.cat);
+    // Todo cerrado por defecto; al buscar o filtrar se abre para ver los resultados
+    function isOpen(k) { return S.ui.open[k] !== undefined && !filtered ? S.ui.open[k] : filtered; }
+    function split(list, k) { var g = {}, o = []; list.forEach(function (i) { var n = i[k] || 'General'; if (!g[n]) { g[n] = []; o.push(n); } g[n].push(i); }); return o.map(function (n) { return [n, g[n]]; }); }
+    return split(items, key).map(function (pair) {
+      var g = pair[0], list = pair[1], m = groupMeta(list), openKey = ubic + '|' + g;
+      var body;
+      if (nested) {
+        body = '<div class="subs">' + split(list, 'zona').map(function (zp) {
+          var zk = openKey + '|' + zp[0], zm = groupMeta(zp[1]);
+          return '<details class="sub" data-key="' + esc(zk) + '"' + (isOpen(zk) ? ' open' : '') + '><summary>' + CHEV() + esc(zp[0]) + '<span class="meta">' + zm.html + '</span></summary>' +
+            '<div class="tablewrap"><table>' + THEAD + '<tbody>' + zp[1].map(function (i) { return itemRow(i, rev, stk, adm); }).join('') + '</tbody></table></div></details>';
+        }).join('') + '</div>';
+      } else {
+        body = '<div class="tablewrap"><table>' + THEAD + '<tbody>' + list.map(function (i) { return itemRow(i, rev, stk, adm); }).join('') + '</tbody></table></div>';
+      }
+      return '<details class="group" data-key="' + esc(openKey) + '"' + (isOpen(openKey) ? ' open' : '') + '><summary>' + CHEV() + esc(g) +
+        '<span class="meta">' + m.html + '<span class="bar hide-sm ' + (m.pct < 100 ? 'w' : '') + '" style="width:80px"><i style="width:' + m.pct + '%"></i></span>' +
+        (stk && !rev && UBIC[ubic] === undefined && m.ok < list.length && nested ? '<button class="btn sec sm" data-act="reponer" data-id="' + ubic + '" data-c="' + esc(g) + '" title="Reponer este contenedor desde los almacenes">' + I('refill') + 'Reponer</button>' : '') + '</span></summary>' + body + '</details>';
     }).join('');
   }
   function rerenderInv() { var el = $('#inv-list'); if (el && S.invCtx) el.innerHTML = invList(S.invCtx); }
@@ -664,35 +692,49 @@
     });
   }
   function vehOptions() { return D('Vehiculos').map(function (v) { return [v.id, v.indicativo]; }); }
+  function inspBadge(k) { return '<span class="badge ' + (k === 'ITS' ? 'd' : k === 'ITB' ? 'i' : 'n') + ' plain">' + k + '</span>'; }
   function itvTable(list, v) {
     list = list.slice().sort(function (a, b) { return String(b.fecha).localeCompare(a.fecha); });
     return '<div class="card"><div class="card-head"><h3>Historial de inspecciones</h3><div class="actions">' + (isAdmin() ? btn('Inspección', 'itv-new', 'plus', 'sm', v ? ' data-v="' + v.id + '"' : '') : '') + '</div></div>' +
-      (list.length ? '<div class="tablewrap"><table><thead><tr>' + (v ? '' : '<th>Vehículo</th>') + '<th>Fecha</th><th>Resultado</th><th>Próxima</th><th>Estación</th><th>Km / h</th><th>Observaciones</th><th></th></tr></thead><tbody>' + list.map(function (r) {
-        var vv = veh(r.vehiculo_id), res = { Favorable: 'ok', Desfavorable: 'w', Negativa: 'd' }[r.resultado] || 'n';
-        return '<tr>' + (v ? '' : '<td><a href="#/vehiculo/' + r.vehiculo_id + '/itv" class="name">' + esc(vv ? vv.indicativo : r.vehiculo_id) + '</a></td>') + '<td class="nowrap">' + fdate(r.fecha) + '</td><td><span class="badge ' + res + '">' + esc(r.resultado || '—') + '</span></td><td class="nowrap">' + fdate(r.proxima) + '</td><td>' + esc(r.estacion) + '</td><td>' + (r.kilometraje ? fnum(r.kilometraje) : '—') + '</td><td class="small muted">' + esc(r.observaciones) + '</td>' +
+      (list.length ? '<div class="tablewrap"><table><thead><tr>' + (v ? '' : '<th>Vehículo</th>') + '<th>Tipo</th><th>Fecha</th><th>Resultado</th><th>Próxima</th><th>Estación / organismo</th><th>Km / h</th><th>Observaciones</th><th></th></tr></thead><tbody>' + list.map(function (r) {
+        var vv = veh(r.vehiculo_id), res = { Favorable: 'ok', 'Favorable con defectos leves': 'ok', Desfavorable: 'w', Negativa: 'd' }[r.resultado] || 'n';
+        return '<tr>' + (v ? '' : '<td><a href="#/vehiculo/' + r.vehiculo_id + '/itv" class="name">' + esc(vv ? vv.indicativo : r.vehiculo_id) + '</a></td>') + '<td>' + inspBadge(inspOf(r)) + '</td><td class="nowrap">' + fdate(r.fecha) + '</td><td><span class="badge ' + res + '">' + esc(r.resultado || '—') + '</span></td><td class="nowrap">' + fdate(r.proxima) + '</td><td>' + esc(r.estacion) + '</td><td>' + (r.kilometraje ? fnum(r.kilometraje) : '—') + '</td><td class="small muted">' + esc(r.observaciones) + '</td>' +
           '<td class="right nowrap">' + (isAdmin() ? ibtn('itv-edit', 'edit', 'Editar', ' data-id="' + r.id + '"') + ibtn('itv-del', 'trash', 'Eliminar', ' data-id="' + r.id + '"', 'del') : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="empty">Sin inspecciones registradas.</div>') + '</div>';
   }
-  function itvForm(r, vid) {
-    r = r || { vehiculo_id: vid || (D('Vehiculos')[0] || {}).id, fecha: new Date().toISOString().slice(0, 10), resultado: 'Favorable' };
+  function itvForm(r, vid, kind) {
+    var v0 = veh(vid) || D('Vehiculos')[0] || {};
+    r = r || { vehiculo_id: v0.id, fecha: new Date().toISOString().slice(0, 10), resultado: 'Favorable', inspeccion: kind || tipo(v0).insp[0] };
+    var vals = {}; for (var k in r) vals[k] = r[k];
+    vals.inspeccion = r.inspeccion || inspOf(r);
     formModal({
-      title: r.id ? 'Editar inspección' : 'Registrar ITV / ITB', values: r,
-      fields: [{ k: 'id', type: 'hidden' }, { k: 'vehiculo_id', label: 'Vehículo', type: 'select', options: vehOptions(), full: true },
+      title: r.id ? 'Editar inspección' : 'Registrar inspección', values: vals,
+      fields: [{ k: 'id', type: 'hidden' }, { k: 'vehiculo_id', label: 'Vehículo', type: 'select', options: vehOptions() },
+        { k: 'inspeccion', label: 'Tipo de inspección', type: 'select', options: Object.keys(INSP_LARGO).map(function (q) { return [q, INSP_LARGO[q]]; }) },
         { k: 'fecha', label: 'Fecha de inspección', type: 'date', req: true },
         { k: 'resultado', label: 'Resultado', type: 'select', options: ['Favorable', 'Favorable con defectos leves', 'Desfavorable', 'Negativa', 'Pendiente'] },
-        { k: 'proxima', label: 'Próxima inspección', type: 'date', req: true, help: 'Fecha límite que figura en la tarjeta / pegatina' },
-        { k: 'estacion', label: 'Estación' }, { k: 'kilometraje', label: 'Km / horas', type: 'number' },
+        { k: 'proxima', label: 'Próxima inspección', type: 'date', req: true, help: 'Fecha límite que figura en la tarjeta, pegatina o certificado' },
+        { k: 'estacion', label: 'Estación / organismo', help: 'ITS: Consejería de Sanidad u organismo que la emite' }, { k: 'kilometraje', label: 'Km / horas', type: 'number' },
         { k: 'observaciones', label: 'Observaciones / defectos', type: 'textarea', full: true }],
+      onInit: function (form) {
+        if (r.id) return;
+        form.vehiculo_id.addEventListener('change', function () { form.inspeccion.value = tipo(veh(form.vehiculo_id.value)).insp[0]; });
+      },
       onSubmit: function (f) { return saveRec('ITV', f, 'Inspección guardada'); }
     });
   }
   function vITV() {
-    var V = D('Vehiculos');
-    var sum = '<div class="card"><div class="card-head"><h3>Situación actual</h3></div><div class="tablewrap"><table><thead><tr><th>Vehículo</th><th>Matrícula</th><th>Última inspección</th><th>Resultado</th><th>Próxima</th><th>Seguro</th></tr></thead><tbody>' + V.map(function (v) {
-      var l = lastITV(v.id), st = vehStats(v);
-      return '<tr><td><a class="name" href="#/vehiculo/' + v.id + '/itv">' + esc(v.indicativo) + '</a><div class="small muted">' + tipo(v).label + ' · ' + tipo(v).itv + '</div></td><td><span class="plate" style="font-family:ui-monospace,monospace">' + esc(v.matricula) + '</span></td><td>' + (l ? fdate(l.fecha) : '—') + '</td><td>' + (l ? esc(l.resultado) : '—') + '</td><td>' + dueBadge(l && l.proxima, 'Sin registrar') + '</td><td>' + (st.seguro ? dueBadge(st.seguro.vencimiento) : '<span class="badge d">Sin seguro</span>') + '</td></tr>';
-    }).join('') + '</tbody></table></div></div>';
-    return head('ITV / ITB', 'Inspecciones técnicas de vehículos (ITV) y de la embarcación (ITB)', isAdmin() ? btn('Registrar inspección', 'itv-new', 'plus') : '') + sum + '<div class="mt2">' + itvTable(D('ITV')) + '</div>';
+    var V = D('Vehiculos'), rows = '';
+    V.forEach(function (v) {
+      var st = vehStats(v);
+      tipo(v).insp.forEach(function (k, i) {
+        var l = st.insp[k];
+        rows += '<tr><td>' + (i === 0 ? '<a class="name" href="#/vehiculo/' + v.id + '/itv">' + esc(v.indicativo) + '</a><div class="small muted">' + tipo(v).label + ' · <span class="plate" style="font-family:ui-monospace,monospace">' + esc(v.matricula) + '</span></div>' : '') + '</td><td>' + inspBadge(k) + '</td><td>' + (l ? fdate(l.fecha) : '—') + '</td><td>' + (l ? esc(l.resultado) : '—') + '</td><td>' + dueBadge(l && l.proxima, 'Sin registrar') + '</td>' +
+          '<td>' + (i === 0 ? (st.seguro ? dueBadge(st.seguro.vencimiento) : '<span class="badge d">Sin seguro</span>') : '') + '</td><td class="right">' + (isAdmin() ? '<button class="btn sec sm" data-act="itv-new" data-v="' + v.id + '" data-k="' + k + '">' + I('plus') + k + '</button>' : '') + '</td></tr>';
+      });
+    });
+    var sum = '<div class="card"><div class="card-head"><h3>Situación actual</h3></div><div class="tablewrap"><table><thead><tr><th>Vehículo</th><th>Inspección</th><th>Última</th><th>Resultado</th><th>Próxima</th><th>Seguro</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+    return head('ITV / ITS / ITB', 'ITV de vehículos, ITS (inspección técnico-sanitaria) de las ambulancias e ITB de la embarcación', isAdmin() ? btn('Registrar inspección', 'itv-new', 'plus') : '') + sum + '<div class="mt2">' + itvTable(D('ITV')) + '</div>';
   }
   var MEST = { Pendiente: 'w', 'En curso': 'i', Hecho: 'ok' };
   function mantTable(list, v) {
@@ -745,6 +787,41 @@
     }).join('') + '</tbody></table>';
   }
 
+  // ---------- REVISIONES (solo admin) ----------
+  function fdatetime(s) {
+    var d = parseD(s); if (!d) return esc(s);
+    var h = String(s).slice(11, 16);
+    return d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (h ? ' a las ' + h : '');
+  }
+  function revItem(r, full) {
+    var n = num(r.cambios), lines = String(r.detalle || '').split('\n').filter(Boolean);
+    var txt = '<b>' + esc(r.apodo || r.cuenta) + '</b> ha hecho la revisión de <a href="' + ubicHref(r.ubicacion) + '"><b>' + esc(r.ubicacion_nombre || ubicName(r.ubicacion)) + '</b></a> el ' + fdatetime(r.fecha);
+    var badge = n ? '<span class="badge w">' + plural(n, 'cambio', 'cambios') + '</span>' : '<span class="badge ok">Todo correcto</span>';
+    if (!full || !lines.length) return '<div class="rev"><div class="rev-ic">' + I('clip') + '</div><div class="rev-txt">' + txt + '<div class="small muted">' + esc(r.cuenta) + '</div></div>' + badge + '</div>';
+    return '<details class="rev"><summary><div class="rev-ic">' + I('clip') + '</div><div class="rev-txt">' + txt + '<div class="small muted">' + esc(r.cuenta) + ' · pulsa para ver los cambios</div></div>' + badge + '</summary><ul class="rev-list">' + lines.map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul></details>';
+  }
+  function revFilter() {
+    var q = norm(S.ui.revQ || '');
+    return D('Revisiones').filter(function (r) { return !q || norm([r.apodo, r.cuenta, r.ubicacion_nombre, r.fecha, r.detalle].join(' ')).indexOf(q) >= 0; });
+  }
+  function revRows(list) {
+    if (!list.length) return '<div class="empty">Todavía no hay revisiones registradas. Aparecen aquí cuando alguien pulsa «Hacer revisión» → «Finalizar revisión» en un vehículo o almacén.</div>';
+    var out = '', last = '';
+    list.forEach(function (r) {
+      var day = String(r.fecha).slice(0, 10);
+      if (day !== last) { last = day; out += '<div class="rev-day">' + (parseD(day) ? parseD(day).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : day) + '</div>'; }
+      out += revItem(r, true);
+    });
+    return out;
+  }
+  function vRevisiones() {
+    var R = D('Revisiones');
+    var people = uniq(R.map(function (r) { return r.apodo; })).length;
+    return head('Revisiones', plural(R.length, 'revisión registrada', 'revisiones registradas') + ' · ' + plural(people, 'persona', 'personas') + ' · solo lo ve el administrador') +
+      '<div class="card"><div class="toolbar"><div class="search grow">' + I('search') + '<input type="text" placeholder="Buscar por persona, vehículo, fecha o artículo…" data-rev-search value="' + esc(S.ui.revQ || '') + '"></div></div>' +
+      '<div id="rev-list" class="revs">' + revRows(revFilter()) + '</div></div>';
+  }
+
   // ---------- USUARIOS ----------
   function vUsuarios() {
     var U = D('Usuarios');
@@ -788,6 +865,22 @@
       onSubmit: function (f) { return saveRec('Categorias', f, 'Categoría guardada'); } });
   }
 
+  // Reduce la foto en el navegador antes de subirla (más rápido y ocupa menos)
+  function resizeImage(file, max) {
+    return new Promise(function (res, rej) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var k = Math.min(1, max / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k);
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        res(c.toDataURL('image/jpeg', 0.82).split(',')[1]);
+      };
+      img.onerror = function () { rej(new Error('No se pudo leer la imagen. Prueba con una foto JPG o PNG.')); };
+      img.src = url;
+    });
+  }
+
   // ---------- acciones ----------
   function find(t, id) { return D(t).filter(function (x) { return x.id === id; })[0]; }
   function localStock(id, fn) {
@@ -801,7 +894,7 @@
     usermenu: function () {
       var old = $('.usermenu'); if (old) { old.remove(); return; }
       var m = document.createElement('div'); m.className = 'usermenu';
-      m.innerHTML = '<div class="head"><b>' + esc(S.user.nombre) + '</b><div class="small muted">' + esc(S.user.email) + '</div></div><button data-act="pass">' + I('key').replace('<svg', '<svg width="18" height="18"') + 'Cambiar contraseña</button><button data-act="refresh">' + I('refill').replace('<svg', '<svg width="18" height="18"') + 'Actualizar datos</button><button data-act="logout">' + I('logout').replace('<svg', '<svg width="18" height="18"') + 'Cerrar sesión</button>';
+      m.innerHTML = '<div class="head"><b>' + esc(S.user.apodo || S.user.nombre) + '</b><div class="small muted">' + esc(S.user.email) + '</div></div><button data-act="pass">' + I('key').replace('<svg', '<svg width="18" height="18"') + 'Cambiar contraseña</button><button data-act="refresh">' + I('refill').replace('<svg', '<svg width="18" height="18"') + 'Actualizar datos</button><button data-act="logout">' + I('logout').replace('<svg', '<svg width="18" height="18"') + 'Cerrar sesión</button>';
       document.body.appendChild(m);
       setTimeout(function () { document.addEventListener('click', function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener('click', off); } }); }, 0);
     },
@@ -813,6 +906,19 @@
     },
     // vehículos
     'veh-new': function () { vehForm(); },
+    foto: function (d) {
+      var inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*';
+      inp.onchange = function () {
+        var f = inp.files[0]; if (!f) return;
+        toast('Subiendo foto…', 'info');
+        resizeImage(f, API.demo ? 800 : 1400).then(function (b64) {
+          return call({ action: 'foto', vehiculo_id: d.id, data: b64, mime: 'image/jpeg' }, { ok: 'Foto guardada' });
+        }).catch(function (e) { toast(e.message, 'err'); });
+      };
+      inp.click();
+    },
+    'foto-del': function (d) { confirmModal('Quitar foto', '¿Quitar la foto de este vehículo?', 'Quitar', function () { call({ action: 'foto', vehiculo_id: d.id, quitar: true }, { ok: 'Foto quitada' }); }); },
     'veh-edit': function (d) { vehForm(veh(d.id)); },
     'veh-del': function (d) { var v = veh(d.id); delRec('Vehiculos', d.id, v.indicativo + ' (con todo su inventario, documentos, ITV y mantenimientos)', function () { location.hash = '#/vehiculos'; }); },
     reponer: function (d) {
@@ -847,8 +953,7 @@
         if (it && num(it.actual) !== num(el.value)) ups.push({ id: it.id, actual: num(el.value) });
       });
       S.ui.rev[u] = false;
-      if (!ups.length) { toast('Sin cambios'); renderKeep(); return; }
-      call({ action: 'revision', updates: ups, motivo: 'Revisión de ' + ubicName(u) }, { ok: plural(ups.length, 'cantidad actualizada', 'cantidades actualizadas') });
+      call({ action: 'revision', ubicacion: u, updates: ups, motivo: 'Revisión de ' + ubicName(u) }, { ok: ups.length ? 'Revisión guardada · ' + plural(ups.length, 'cantidad actualizada', 'cantidades actualizadas') : 'Revisión guardada · todo correcto' });
     },
     'item-new': function () { itemForm(null, S.invCtx ? S.invCtx.ubic : 'ALM_GENERAL'); },
     'item-edit': function (d) { itemForm(find('Inventario', d.id)); },
@@ -861,7 +966,7 @@
     'doc-new': function (d) { docForm(null, d.v); },
     'doc-edit': function (d) { docForm(find('Documentos', d.id)); },
     'doc-del': function (d) { delRec('Documentos', d.id, find('Documentos', d.id).tipo); },
-    'itv-new': function (d) { itvForm(null, d.v); },
+    'itv-new': function (d) { itvForm(null, d.v, d.k); },
     'itv-edit': function (d) { itvForm(find('ITV', d.id)); },
     'itv-del': function (d) { delRec('ITV', d.id, 'la inspección del ' + fdate(find('ITV', d.id).fecha)); },
     'mant-f': function (d) { S.ui.mant.f = d.v; renderKeep(); },
@@ -897,6 +1002,7 @@
   document.addEventListener('input', function (e) {
     var el = e.target;
     if (el.matches('[data-inv-search]')) { clearTimeout(t); t = setTimeout(function () { S.ui.inv[S.invCtx.ubic].q = el.value; rerenderInv(); }, 150); }
+    if (el.matches('[data-rev-search]')) { clearTimeout(t); t = setTimeout(function () { S.ui.revQ = el.value; $('#rev-list').innerHTML = revRows(revFilter()); }, 150); }
     if (el.matches('[data-hist-search]')) { clearTimeout(t); t = setTimeout(function () { S.ui.histQ = el.value; var q = norm(el.value); $('#hist-list').innerHTML = histRows(D('Movimientos').filter(function (m) { return !q || norm([m.item, m.usuario, m.motivo, ubicName(m.ubicacion)].join(' ')).indexOf(q) >= 0; })); }, 150); }
   });
   document.addEventListener('change', function (e) {

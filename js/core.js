@@ -8,19 +8,21 @@
  *   append(tabla, obj)                          sha256(texto) -> hex
  *   uuid() -> string                            now() -> 'yyyy-mm-dd hh:mm'
  *   getSession(token) / putSession(token, obj) / dropSession(token)
+ *   saveImage(nombre, base64, mime) -> url
  */
 var Core = (function () {
   var SCHEMA = {
     Usuarios: ['id', 'email', 'nombre', 'rol', 'hash', 'salt', 'activo', 'creado'],
-    Vehiculos: ['id', 'tipo', 'indicativo', 'matricula', 'marca', 'modelo', 'bastidor', 'anio', 'combustible', 'kilometraje', 'estado', 'base', 'extra', 'observaciones', 'actualizado'],
+    Vehiculos: ['id', 'tipo', 'indicativo', 'matricula', 'marca', 'modelo', 'bastidor', 'anio', 'combustible', 'kilometraje', 'estado', 'base', 'extra', 'observaciones', 'actualizado', 'foto'],
     Documentos: ['id', 'vehiculo_id', 'tipo', 'numero', 'entidad', 'emision', 'vencimiento', 'notas'],
-    ITV: ['id', 'vehiculo_id', 'fecha', 'resultado', 'proxima', 'estacion', 'kilometraje', 'observaciones'],
+    ITV: ['id', 'vehiculo_id', 'fecha', 'resultado', 'proxima', 'estacion', 'kilometraje', 'observaciones', 'inspeccion'],
     Mantenimiento: ['id', 'vehiculo_id', 'fecha', 'tipo', 'descripcion', 'kilometraje', 'coste', 'taller', 'estado', 'proxima_fecha', 'proximo_km'],
     Inventario: ['id', 'ubicacion', 'contenedor', 'zona', 'nombre', 'categoria', 'minimo', 'actual', 'unidad', 'control', 'caducidad', 'lote', 'notas'],
     Movimientos: ['id', 'fecha', 'usuario', 'item_id', 'item', 'ubicacion', 'cambio', 'resultado', 'motivo'],
-    Categorias: ['id', 'nombre', 'ambito']
+    Categorias: ['id', 'nombre', 'ambito'],
+    Revisiones: ['id', 'fecha', 'apodo', 'cuenta', 'ubicacion', 'ubicacion_nombre', 'cambios', 'detalle']
   };
-  var PREFIX = { Usuarios: 'U', Vehiculos: 'V', Documentos: 'D', ITV: 'T', Mantenimiento: 'M', Inventario: 'I', Movimientos: 'MV', Categorias: 'C' };
+  var PREFIX = { Usuarios: 'U', Vehiculos: 'V', Documentos: 'D', ITV: 'T', Mantenimiento: 'M', Inventario: 'I', Movimientos: 'MV', Categorias: 'C', Revisiones: 'R' };
   var ROLES = ['admin', 'almacen', 'voluntario', 'usuario'];
   var ALMACENES = ['ALM_SANITARIO', 'FARMACIA', 'ALM_GENERAL'];
 
@@ -62,10 +64,13 @@ var Core = (function () {
 
   function log(db, s, item, cambio, motivo) {
     db.append('Movimientos', {
-      id: newId(db, 'Movimientos'), fecha: db.now(), usuario: s.email, item_id: item.id, item: item.nombre,
+      id: newId(db, 'Movimientos'), fecha: db.now(), usuario: who(s), item_id: item.id, item: item.nombre,
       ubicacion: item.ubicacion, cambio: String(cambio), resultado: String(item.actual), motivo: motivo || ''
     });
   }
+
+  // Nombre que queda registrado: «Apodo (cuenta)» si entró con apodo
+  function who(s) { return s.apodo ? s.apodo + ' (' + s.email + ')' : s.email; }
 
   function hashPass(db, salt, pass) { return db.sha256(salt + '|' + pass); }
 
@@ -75,7 +80,7 @@ var Core = (function () {
     if (!s) return null;
     var u = db.load('Usuarios').filter(function (x) { return x.email === s.email; })[0];
     if (!u || u.activo !== 'SI') { db.dropSession(token); return null; }
-    return { id: u.id, email: u.email, nombre: u.nombre, rol: u.rol };
+    return { id: u.id, email: u.email, nombre: u.nombre, rol: READ[u.rol] ? u.rol : 'usuario', apodo: s.apodo || '' };
   }
 
   function readAll(db, s) {
@@ -84,6 +89,7 @@ var Core = (function () {
       var rows = db.load(t).map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; return o; });
       if (t === 'Usuarios') rows.forEach(function (r) { delete r.hash; delete r.salt; });
       if (t === 'Movimientos') rows = rows.slice(-500).reverse();
+      if (t === 'Revisiones') rows = rows.slice(-500).reverse();
       if (t === 'Inventario' && s.rol === 'usuario') rows = rows.filter(function (r) { return ALMACENES.indexOf(r.ubicacion) < 0; });
       if (t === 'Inventario' && s.rol === 'voluntario') rows = rows.filter(function (r) { return !blocked(s, r.ubicacion); });
       out[t] = rows;
@@ -95,8 +101,10 @@ var Core = (function () {
     var email = String(req.email || '').trim().toLowerCase();
     var u = db.load('Usuarios').filter(function (x) { return String(x.email).toLowerCase() === email; })[0];
     if (!u || u.activo !== 'SI' || hashPass(db, u.salt, String(req.password || '')) !== u.hash) err('Usuario o contraseña incorrectos');
+    var apodo = String(req.apodo || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (u.rol === 'voluntario' && apodo.length < 3) err('Escribe tu apodo (nombre y apellido) para entrar como voluntario');
     var token = db.uuid() + db.uuid();
-    var s = { id: u.id, email: u.email, nombre: u.nombre, rol: u.rol };
+    var s = { id: u.id, email: u.email, nombre: u.nombre, rol: READ[u.rol] ? u.rol : 'usuario', apodo: apodo };
     db.putSession(token, s);
     return { ok: true, token: token, user: s, data: readAll(db, s) };
   }
@@ -126,7 +134,9 @@ var Core = (function () {
     if (table === 'Vehiculos') {
       if (!o.indicativo) err('El indicativo es obligatorio');
       o.actualizado = db.now();
+      if (prev && rec.foto === undefined) o.foto = prev.foto;
     }
+    if (table === 'ITV' && !o.inspeccion) o.inspeccion = 'ITV';
     if (table === 'Inventario') {
       if (!o.nombre) err('El nombre del artículo es obligatorio');
       if (!o.ubicacion) err('Falta la ubicación');
@@ -196,18 +206,30 @@ var Core = (function () {
 
   function revision(db, s, req) {
     needStock(s);
-    var rows = db.load('Inventario'), n = 0;
+    var rows = db.load('Inventario'), n = 0, detalle = [];
     (req.updates || []).forEach(function (u) {
       var it = find(rows, u.id);
       if (!it || blocked(s, it.ubicacion)) return;
       var v = Math.max(0, num(u.actual));
       if (it.control === 'sino') v = v > 0 ? 1 : 0;
       if (num(it.actual) === v) return;
-      var d = v - num(it.actual);
+      var antes = it.actual, d = v - num(it.actual);
       it.actual = String(v); n++;
+      detalle.push(it.nombre + (it.zona ? ' [' + it.zona + ']' : '') + ': ' + antes + ' → ' + v);
       log(db, s, it, d > 0 ? '+' + d : d, req.motivo || 'Revisión');
     });
     if (n) db.markDirty('Inventario');
+    // Registro de la revisión (aunque no haya cambios: «todo correcto»)
+    if (req.ubicacion) {
+      if (blocked(s, req.ubicacion)) err('No tienes permiso para revisar esta ubicación');
+      var veh = find(db.load('Vehiculos'), req.ubicacion);
+      var nombres = { ALM_GENERAL: 'Almacén general', ALM_SANITARIO: 'Almacén sanitario', FARMACIA: 'Farmacia' };
+      db.append('Revisiones', {
+        id: newId(db, 'Revisiones'), fecha: db.now(), apodo: s.apodo || s.nombre, cuenta: s.email,
+        ubicacion: req.ubicacion, ubicacion_nombre: veh ? veh.indicativo : (nombres[req.ubicacion] || req.ubicacion),
+        cambios: String(n), detalle: detalle.join('\n').slice(0, 45000)
+      });
+    }
     return { ok: true, cambios: n };
   }
 
@@ -241,6 +263,22 @@ var Core = (function () {
     return { ok: true, resumen: { repuestos: repuestos, faltan: faltan } };
   }
 
+  // Foto del vehículo: el adaptador la guarda (Google Drive o navegador) y devuelve la URL
+  function foto(db, s, req) {
+    if (!can(WRITE, s.rol, 'Vehiculos')) err('No tienes permiso para cambiar la foto');
+    var v = find(db.load('Vehiculos'), req.vehiculo_id);
+    if (!v) err('Vehículo no encontrado');
+    if (req.quitar) { v.foto = ''; }
+    else {
+      if (!/^image\/(jpeg|png|webp)$/.test(String(req.mime || ''))) err('Formato de imagen no válido');
+      if (String(req.data || '').length > 4000000) err('La foto es demasiado grande');
+      v.foto = db.saveImage('vehiculo_' + v.id + '_' + Date.now() + '.jpg', String(req.data), req.mime);
+    }
+    v.actualizado = db.now();
+    db.markDirty('Vehiculos');
+    return { ok: true };
+  }
+
   function password(db, s, req) {
     var u = find(db.load('Usuarios'), s.id);
     if (hashPass(db, u.salt, String(req.actual || '')) !== u.hash) err('La contraseña actual no es correcta');
@@ -267,6 +305,7 @@ var Core = (function () {
         case 'revision': r = revision(db, s, req); break;
         case 'reponer': r = reponer(db, s, req); break;
         case 'password': r = password(db, s, req); break;
+        case 'foto': r = foto(db, s, req); break;
         default: err('Acción desconocida: ' + req.action);
       }
       r.user = s;

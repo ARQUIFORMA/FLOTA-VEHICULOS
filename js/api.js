@@ -45,6 +45,7 @@
     this.append = function (t, o) { this.load(t).push(o); };
     this.flush = function () { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { console.warn(e); } };
     this.sha256 = sha256;
+    this.saveImage = function (nombre, base64, mime) { return 'data:' + mime + ';base64,' + base64; };
     this.uuid = function () { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }); };
     this.now = function () { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
     function sess() { try { return JSON.parse(localStorage.getItem(sessKey) || '{}'); } catch (e) { return {}; } }
